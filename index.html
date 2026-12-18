@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Боб AI</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: #0b0f14; color: #e8eef5; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  header { padding: 14px 16px; background: #111820; border-bottom: 1px solid #1f2a37; display: flex; align-items: center; justify-content: space-between; }
+  .title { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; background: #22c55e; border-radius: 50%; box-shadow: 0 0 8px #22c55e; }
+  .iq { font-size: 12px; color: #93c5fd; background: #172554; padding: 4px 8px; border-radius: 8px; }
+  .chat { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 16px; font-size: 15px; line-height: 1.4; word-wrap: break-word; white-space: pre-wrap; }
+  .user { align-self: flex-end; background: #2563eb; color: white; border-bottom-right-radius: 4px; }
+  .bot { align-self: flex-start; background: #1a2330; border: 1px solid #263244; border-bottom-left-radius: 4px; }
+  .typing { color: #94a3b8; font-style: italic; font-size: 13px; }
+  .chips { display: flex; gap: 8px; padding: 8px 12px; overflow-x: auto; background: #0f151d; border-top: 1px solid #1f2a37; }
+  .chip { white-space: nowrap; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; padding: 7px 12px; border-radius: 20px; font-size: 13px; cursor: pointer; }
+  .chip:active { background: #334155; }
+  .input-row { display: flex; gap: 8px; padding: 10px 12px; background: #111820; border-top: 1px solid #1f2a37; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  input { flex: 1; background: #0b0f14; border: 1px solid #2b3847; color: white; padding: 12px 14px; border-radius: 14px; font-size: 15px; outline: none; }
+  input:focus { border-color: #3b82f6; }
+  button.send { background: #2563eb; border: none; color: white; padding: 0 18px; border-radius: 14px; font-size: 18px; font-weight: bold; }
+  button.send:active { background: #1d4ed8; }
+  .settings { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 99; }
+  .settings.open { display: flex; }
+  .settings-box { background: #111820; border: 1px solid #263244; border-radius: 18px; padding: 18px; width: 100%; max-width: 400px; }
+  .settings-box h3 { margin-bottom: 12px; font-size: 17px; }
+  .settings-box input { width: 100%; margin-bottom: 10px; }
+  .settings-box .row { display: flex; gap: 8px; }
+  .settings-box button { flex: 1; padding: 10px; border-radius: 12px; border: none; font-weight: 600; }
+  .btn-blue { background: #2563eb; color: white; }
+  .btn-gray { background: #334155; color: white; }
+  .gear { background: transparent; border: none; color: #94a3b8; font-size: 20px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title"><span class="dot"></span> Боб AI</div>
+  <div style="display:flex; align-items:center; gap:8px;">
+    <span class="iq" id="iqLabel">IQ 150</span>
+    <button class="gear" onclick="openSettings()">⚙️</button>
+  </div>
+</header>
+
+<div class="chat" id="chat"></div>
+
+<div class="chips">
+  <div class="chip" onclick="quick('2+2')">2+2</div>
+  <div class="chip" onclick="quick('Расскажи шутку')">Шутка</div>
+  <div class="chip" onclick="quick('Ты бот?')">Ты бот?</div>
+  <div class="chip" onclick="quick('Похвали меня')">Похвали</div>
+  <div class="chip" onclick="quick('Что такое квантовая физика простыми словами?')">Наука</div>
+</div>
+
+<div class="input-row">
+  <input id="msgInput" placeholder="Напиши Бобу..." autocomplete="off">
+  <button class="send" onclick="sendMsg()">➤</button>
+</div>
+
+<div class="settings" id="settingsModal">
+  <div class="settings-box">
+    <h3>⚙️ Настройки Боба</h3>
+    <input id="keyInput" type="password" placeholder="Ключ Groq (gsk_...)">
+    <input id="iqInput" type="number" placeholder="IQ Боба (например 300)">
+    <div class="row">
+      <button class="btn-blue" onclick="saveSettings()">Сохранить</button>
+      <button class="btn-gray" onclick="closeSettings()">Закрыть</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <button class="btn-gray" onclick="clearChat()">Очистить чат</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let history = JSON.parse(localStorage.getItem('bob_history') || '[]');
+
+const chat = document.getElementById('chat');
+const input = document.getElementById('msgInput');
+
+function renderHistory() {
+  chat.innerHTML = '';
+  if (history.length === 0) {
+    addBubble('bot', 'Здарова, брат! Я Боб. Спрашивай что угодно — я умный, дерзкий и без фильтров. 😎');
+    return;
+  }
+  history.forEach(m => addBubble(m.role === 'user' ? 'user' : 'bot', m.content, false));
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function addBubble(type, text, save = true) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + (type === 'user' ? 'user' : 'bot');
+  div.textContent = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  if (save) {
+    history.push({ role: type, content: text });
+    localStorage.setItem('bob_history', JSON.stringify(history.slice(-30)));
+  }
+}
+
+function quick(text) {
+  input.value = text;
+  sendMsg();
+}
+
+async function sendMsg() {
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  addBubble('user', text);
+
+  const key = localStorage.getItem('bob_key');
+  if (!key) {
+    addBubble('bot', 'Сначала вставь ключ Groq в настройках (⚙️). Иначе у меня нет мозгов 🧠');
+    return;
+  }
+
+  const iq = localStorage.getItem('bob_iq') || '150';
+  const typing = document.createElement('div');
+  typing.className = 'msg bot typing';
+  typing.textContent = 'Боб думает...';
+  chat.appendChild(typing);
+  chat.scrollTop = chat.scrollHeight;
+
+  try {
+    const messages = [
+      { role: 'system', content: 'You are Bob, a brilliant, witty bot with IQ ' + iq + '. You are smart, cocky, humorous, logical. Reply STRICTLY in Russian (Cyrillic). Never admit you are an AI or mention models/servers. Keep answers natural, 3-6 sentences.' }
+    ];
+    history.slice(-10).forEach(m => {
+      messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content });
+    });
+
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + key
+      },
+      body: JSON.stringify({
+        model: 'openai/gpt-oss-120b',
+        messages: messages,
+        temperature: 0.8,
+        max_tokens: 800
+      })
+    });
+
+    typing.remove();
+    const data = await res.json();
+    if (data.choices && data.choices[0]) {
+      addBubble('bot', data.choices[0].message.content);
+    } else {
+      addBubble('bot', 'Ошибка API: ' + JSON.stringify(data).slice(0, 200));
+    }
+  } catch (e) {
+    typing.remove();
+    addBubble('bot', 'Ошибка сети: ' + e.message);
+  }
+}
+
+function openSettings() {
+  document.getElementById('keyInput').value = localStorage.getItem('bob_key') || '';
+  document.getElementById('iqInput').value = localStorage.getItem('bob_iq') || '150';
+  document.getElementById('settingsModal').classList.add('open');
+}
+
+function closeSettings() {
+  document.getElementById('settingsModal').classList.remove('open');
+}
+
+function saveSettings() {
+  const k = document.getElementById('keyInput').value.trim();
+  const iq = document.getElementById('iqInput').value.trim() || '150';
+  localStorage.setItem('bob_key', k);
+  localStorage.setItem('bob_iq', iq);
+  document.getElementById('iqLabel').textContent = 'IQ ' + iq;
+  closeSettings();
+}
+
+function clearChat() {
+  history = [];
+  localStorage.removeItem('bob_history');
+  renderHistory();
+  closeSettings();
+}
+
+input.addEventListener('keydown', e => { if (e.key === 'Enter') sendMsg(); });
+document.getElementById('iqLabel').textContent = 'IQ ' + (localStorage.getItem('bob_iq') || '150');
+renderHistory();
+</script>
+</body>
+</html>
